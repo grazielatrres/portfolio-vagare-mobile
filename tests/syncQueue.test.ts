@@ -1,17 +1,26 @@
-import { createActivity, updateActivity } from '@/services/activities';
+import { createActivity, deleteActivity, updateActivity } from '@/services/activities';
 import { removeActivityFromCache } from '@/services/activitiesCache';
 import { ApiError, UnsyncedEntityError } from '@/services/api';
 import { getDatabase } from '@/services/database';
+import { createExpense, deleteExpense, updateExpense } from '@/services/expenses';
+import { removeExpenseFromCache, upsertExpenseToCache } from '@/services/expensesCache';
+import { createInfo, deleteInfo, updateInfo } from '@/services/infos';
+import { removeInfoFromCache, upsertInfoToCache } from '@/services/infosCache';
 import { queryClient } from '@/services/queryClient';
-import { createTrip, deleteTrip } from '@/services/trips';
-import { removeTripFromCache, replaceLocalTrip } from '@/services/tripsCache';
+import { createTrip, deleteTrip, updateTrip } from '@/services/trips';
+import { removeTripFromCache, replaceLocalTrip, upsertTripToCache } from '@/services/tripsCache';
 import {
+  countPendingMutations,
   discardLocalEntity,
   drainPendingMutations,
   enqueueMutation,
+  generateLocalId,
   getIsSyncing,
   getPendingMutations,
+  getPendingTripDeletionIds,
   clearPendingMutations,
+  hasPendingMutations,
+  hasPendingMutationsForTrip,
   queueTripDeletion,
   resolveSyncedId,
   subscribeSyncStatus,
@@ -58,11 +67,13 @@ jest.mock('@/services/infosCache', () => ({
 
 jest.mock('@/services/trips', () => ({
   createTrip: jest.fn(),
+  updateTrip: jest.fn(),
   deleteTrip: jest.fn(),
 }));
 
 jest.mock('@/services/tripsCache', () => ({
   replaceLocalTrip: jest.fn(),
+  upsertTripToCache: jest.fn(),
   removeTripFromCache: jest.fn(),
 }));
 
@@ -434,5 +445,171 @@ describe('syncQueue', () => {
 
     expect(createActivity).toHaveBeenCalledTimes(1);
     await expect(getPendingMutations('t1')).resolves.toEqual([]);
+  });
+
+  it('generateLocalId gera ids com o prefixo local', () => {
+    expect(generateLocalId()).toMatch(/^local-uuid-/);
+  });
+
+  it('não drena sem token', async () => {
+    (getDatabase as jest.Mock).mockClear(); // o beforeEach já usou o banco
+
+    await expect(drainPendingMutations(null)).resolves.toBeUndefined();
+    expect(getDatabase).not.toHaveBeenCalled();
+  });
+
+  it('sincroniza a edição de uma viagem já existente no servidor', async () => {
+    await enqueueMutation({
+      tripId: 't1',
+      entityType: 'trip',
+      operation: 'update',
+      localId: 't1',
+      payload: { name: 'Grécia 2' },
+    });
+    const updated = { id: 't1', name: 'Grécia 2' };
+    (updateTrip as jest.Mock).mockResolvedValue(updated);
+
+    await drainPendingMutations('token-1');
+
+    expect(updateTrip).toHaveBeenCalledWith('token-1', 't1', { name: 'Grécia 2' });
+    expect(upsertTripToCache).toHaveBeenCalledWith(updated);
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['trips'], exact: true });
+    await expect(getPendingMutations('t1')).resolves.toEqual([]);
+  });
+
+  it('sincroniza a exclusão de uma atividade', async () => {
+    await enqueueMutation({
+      tripId: 't1',
+      entityType: 'activity',
+      operation: 'delete',
+      localId: 'a1',
+      payload: null,
+    });
+
+    await drainPendingMutations('token-1');
+
+    expect(deleteActivity).toHaveBeenCalledWith('token-1', 't1', 'a1');
+    expect(removeActivityFromCache).toHaveBeenCalledWith('a1');
+  });
+
+  it.each([
+    {
+      entityType: 'expense' as const,
+      create: createExpense,
+      update: updateExpense,
+      remove: deleteExpense,
+      upsertCache: upsertExpenseToCache,
+      removeCache: removeExpenseFromCache,
+    },
+    {
+      entityType: 'info' as const,
+      create: createInfo,
+      update: updateInfo,
+      remove: deleteInfo,
+      upsertCache: upsertInfoToCache,
+      removeCache: removeInfoFromCache,
+    },
+  ])(
+    'sincroniza criação, edição e exclusão de $entityType na ordem da fila',
+    async ({ entityType, create, update, remove, upsertCache, removeCache }) => {
+      await enqueueMutation({ tripId: 't1', entityType, operation: 'create', localId: 'local-1', payload: { v: 1 } });
+      await enqueueMutation({ tripId: 't1', entityType, operation: 'update', localId: 'local-1', payload: { v: 2 } });
+      await enqueueMutation({ tripId: 't1', entityType, operation: 'delete', localId: 'local-1', payload: null });
+
+      (create as jest.Mock).mockResolvedValue({ id: 'real-1', tripId: 't1', v: 1 });
+      (update as jest.Mock).mockResolvedValue({ id: 'real-1', tripId: 't1', v: 2 });
+
+      await drainPendingMutations('token-1');
+
+      expect(create).toHaveBeenCalledWith('token-1', 't1', { v: 1 }, 'local-1');
+      expect(removeCache).toHaveBeenCalledWith('local-1');
+      expect(upsertCache).toHaveBeenCalledWith({ id: 'real-1', tripId: 't1', v: 1 });
+      expect(update).toHaveBeenCalledWith('token-1', 't1', 'real-1', { v: 2 });
+      expect(upsertCache).toHaveBeenCalledWith({ id: 'real-1', tripId: 't1', v: 2 });
+      expect(remove).toHaveBeenCalledWith('token-1', 't1', 'real-1');
+      expect(removeCache).toHaveBeenCalledWith('real-1');
+      expect(resolveSyncedId('local-1')).toBe('real-1');
+      await expect(getPendingMutations('t1')).resolves.toEqual([]);
+    },
+  );
+
+  it.each([
+    ['expense' as const, removeExpenseFromCache],
+    ['info' as const, removeInfoFromCache],
+  ])('discardLocalEntity limpa o cache de %s', async (entityType, removeCache) => {
+    await discardLocalEntity(entityType, 'local-9');
+
+    expect(removeCache).toHaveBeenCalledWith('local-9');
+  });
+
+  it('discardLocalEntity limpa o cache mesmo com o SQLite indisponível', async () => {
+    (getDatabase as jest.Mock).mockRejectedValue(new Error('sqlite indisponível'));
+
+    await expect(discardLocalEntity('trip', 'local-t')).resolves.toBeUndefined();
+    expect(removeTripFromCache).toHaveBeenCalledWith('local-t');
+  });
+
+  it('queueTripDeletion ainda limpa o cache quando o SQLite falha', async () => {
+    (getDatabase as jest.Mock).mockRejectedValue(new Error('sqlite indisponível'));
+
+    await expect(queueTripDeletion('t1')).resolves.toBeUndefined();
+    expect(removeTripFromCache).toHaveBeenCalledWith('t1');
+  });
+});
+
+describe('syncQueue — consultas à fila', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  function dbWith(overrides: Record<string, jest.Mock>) {
+    (getDatabase as jest.Mock).mockResolvedValue(overrides);
+  }
+
+  it('getPendingTripDeletionIds devolve as viagens com exclusão pendente', async () => {
+    const getAllAsync = jest.fn().mockResolvedValue([{ tripId: 't1' }, { tripId: 't2' }]);
+    dbWith({ getAllAsync });
+
+    await expect(getPendingTripDeletionIds()).resolves.toEqual(new Set(['t1', 't2']));
+    expect(getAllAsync.mock.calls[0][0]).toMatch(/entityType = 'trip' AND operation = 'delete'/);
+  });
+
+  it('countPendingMutations devolve o total da fila', async () => {
+    dbWith({ getFirstAsync: jest.fn().mockResolvedValue({ total: 3 }) });
+
+    await expect(countPendingMutations()).resolves.toBe(3);
+  });
+
+  it('countPendingMutations devolve 0 quando a consulta não traz linha', async () => {
+    dbWith({ getFirstAsync: jest.fn().mockResolvedValue(null) });
+
+    await expect(countPendingMutations()).resolves.toBe(0);
+  });
+
+  it('hasPendingMutationsForTrip consulta pela viagem', async () => {
+    const getFirstAsync = jest.fn().mockResolvedValueOnce({ id: 'm1' }).mockResolvedValueOnce(null);
+    dbWith({ getFirstAsync });
+
+    await expect(hasPendingMutationsForTrip('t1')).resolves.toBe(true);
+    await expect(hasPendingMutationsForTrip('t2')).resolves.toBe(false);
+    expect(getFirstAsync).toHaveBeenCalledWith(expect.stringContaining('WHERE tripId = ?'), ['t1']);
+  });
+
+  it('hasPendingMutations indica se há qualquer pendência', async () => {
+    dbWith({ getFirstAsync: jest.fn().mockResolvedValueOnce({ id: 'm1' }).mockResolvedValueOnce(null) });
+
+    await expect(hasPendingMutations()).resolves.toBe(true);
+    await expect(hasPendingMutations()).resolves.toBe(false);
+  });
+
+  it.each([
+    ['getPendingTripDeletionIds', () => getPendingTripDeletionIds(), new Set()],
+    ['countPendingMutations', () => countPendingMutations(), 0],
+    ['hasPendingMutationsForTrip', () => hasPendingMutationsForTrip('t1'), false],
+    ['hasPendingMutations', () => hasPendingMutations(), false],
+  ])('%s não propaga erro do SQLite', async (_name, run, expected) => {
+    (getDatabase as jest.Mock).mockRejectedValue(new Error('sqlite indisponível'));
+
+    await expect(run()).resolves.toEqual(expected);
   });
 });

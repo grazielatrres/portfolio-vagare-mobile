@@ -4,7 +4,7 @@ import * as SecureStore from 'expo-secure-store';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { clearActivitiesCache } from '@/services/activitiesCache';
 import { ApiError, setTokenRefresher } from '@/services/api';
-import { refreshSession } from '@/services/auth';
+import { appleLogin, refreshSession } from '@/services/auth';
 import { clearExpensesCache } from '@/services/expensesCache';
 import { clearInfosCache } from '@/services/infosCache';
 import { queryClient } from '@/services/queryClient';
@@ -22,6 +22,7 @@ jest.mock('@/services/auth', () => ({
   login: jest.fn(),
   register: jest.fn(),
   googleLogin: jest.fn(),
+  appleLogin: jest.fn(),
   logout: jest.fn().mockResolvedValue(undefined),
   refreshSession: jest.fn(),
 }));
@@ -142,6 +143,58 @@ describe('AuthContext - limpeza local em logout/deleteAccount', () => {
     expect(clearPendingMutations).not.toHaveBeenCalled();
     expect(queryClient.clear).not.toHaveBeenCalled();
     expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe('AuthContext - login com Apple', () => {
+  const payload = {
+    identityToken: 'apple-token',
+    nonce: 'nonce-1',
+    fullName: 'Maria Silva',
+    authorizationCode: 'auth-code',
+  };
+  const appleUser = { id: 'u2', name: 'Maria Silva', email: 'm@privaterelay.appleid.com', provider: 'apple' };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (SecureStore.getItemAsync as jest.Mock).mockResolvedValue(null);
+    (SecureStore.setItemAsync as jest.Mock).mockResolvedValue(undefined);
+  });
+
+  it('envia o payload da Apple ao backend e salva a sessão', async () => {
+    (appleLogin as jest.Mock).mockResolvedValue({
+      token: 'tok-apple',
+      refreshToken: 'refresh-apple',
+      user: appleUser,
+    });
+
+    const { result } = await renderHook(() => useAuth(), { wrapper: AuthProvider });
+    await waitFor(() => expect(result.current.isRestoring).toBe(false));
+
+    await act(async () => {
+      await result.current.loginWithApple(payload);
+    });
+
+    expect(appleLogin).toHaveBeenCalledWith(payload);
+    expect(result.current.token).toBe('tok-apple');
+    expect(result.current.user).toEqual(appleUser);
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(TOKEN_KEY, 'tok-apple');
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(REFRESH_TOKEN_KEY, 'refresh-apple');
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it('propaga o erro do backend sem abrir sessão', async () => {
+    (appleLogin as jest.Mock).mockRejectedValue(new ApiError(401, 'Token da Apple inválido'));
+
+    const { result } = await renderHook(() => useAuth(), { wrapper: AuthProvider });
+    await waitFor(() => expect(result.current.isRestoring).toBe(false));
+
+    await act(async () => {
+      await expect(result.current.loginWithApple(payload)).rejects.toThrow('Token da Apple inválido');
+    });
+
+    expect(result.current.token).toBeNull();
+    expect(result.current.isLoading).toBe(false);
   });
 });
 

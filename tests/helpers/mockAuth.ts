@@ -7,6 +7,7 @@ export const authContextMock = {
     login: jest.fn(),
     register: jest.fn(),
     loginWithGoogle: jest.fn(),
+    loginWithApple: jest.fn(),
     logout: jest.fn(),
   }),
 };

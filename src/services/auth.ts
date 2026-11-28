@@ -4,7 +4,7 @@ export interface AuthUser {
   id: string;
   name: string;
   email: string;
-  provider: 'local' | 'google';
+  provider: 'local' | 'google' | 'apple';
 }
 
 export interface AuthResponse {
@@ -45,6 +45,23 @@ export function googleLogin(idToken: string) {
   return apiRequest<AuthResponse>('/auth/google', {
     method: 'POST',
     body: { token: idToken },
+  });
+}
+
+export interface AppleLoginPayload {
+  identityToken: string;
+  /** Nonce original; a Apple recebeu só o SHA-256 dele. */
+  nonce: string;
+  /** Só vem no primeiro login com a Apple. */
+  fullName: string | null;
+  /** Código de uso único; o backend troca pelo refresh token para revogar o acesso ao excluir a conta. */
+  authorizationCode: string | null;
+}
+
+export function appleLogin(payload: AppleLoginPayload) {
+  return apiRequest<AuthResponse>('/auth/apple', {
+    method: 'POST',
+    body: payload,
   });
 }
 

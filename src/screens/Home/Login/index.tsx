@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { Image } from 'expo-image';
 
 import {
@@ -13,6 +14,7 @@ import {
   Screen,
 } from '@/components';
 import { useAuth } from '@/contexts/AuthContext';
+import { useAppleAuth } from '@/hooks/useAppleAuth';
 import { useFieldErrors } from '@/hooks/useFieldErrors';
 import { useGoogleAuth } from '@/hooks/useGoogleAuth';
 import { ApiError } from '@/services/api';
@@ -25,13 +27,15 @@ export interface LoginProps {
 }
 
 export function Login({ onCreateAccount, onForgotPassword }: LoginProps) {
-  const { login, loginWithGoogle, isLoading } = useAuth();
+  const { login, loginWithGoogle, loginWithApple, isLoading } = useAuth();
   const { signInWithGoogle, isReady: isGoogleReady } = useGoogleAuth();
+  const { signInWithApple, isAvailable: isAppleAvailable } = useAppleAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const { errors, validate, clearError } = useFieldErrors<'email' | 'password'>();
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [isAppleLoading, setIsAppleLoading] = useState(false);
 
   async function handleSubmit() {
     setError(null);
@@ -64,6 +68,28 @@ export function Login({ onCreateAccount, onForgotPassword }: LoginProps) {
       );
     } finally {
       setIsGoogleLoading(false);
+    }
+  }
+
+  async function handleAppleSignIn() {
+    // O botão oficial da Apple não tem estado "desabilitado"; evita toque duplo aqui.
+    if (isAppleLoading) {
+      return;
+    }
+    setError(null);
+    setIsAppleLoading(true);
+
+    try {
+      const payload = await signInWithApple();
+      if (payload) {
+        await loginWithApple(payload);
+      }
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : 'Não foi possível entrar com Apple. Tente novamente.',
+      );
+    } finally {
+      setIsAppleLoading(false);
     }
   }
 
@@ -127,6 +153,17 @@ export function Login({ onCreateAccount, onForgotPassword }: LoginProps) {
             <Divider label="ou" />
           </View>
 
+          {isAppleAvailable && (
+            <AppleAuthentication.AppleAuthenticationButton
+              buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
+              buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+              cornerRadius={12}
+              onPress={handleAppleSignIn}
+              style={[styles.appleButton, isAppleLoading && styles.busy]}
+              accessibilityState={{ busy: isAppleLoading }}
+            />
+          )}
+
           <Button
             title={isGoogleLoading ? 'Entrando...' : 'Entrar com Google'}
             variant="soft"
@@ -179,6 +216,14 @@ const styles = StyleSheet.create({
   },
   section: {
     marginBottom: spacing.lg,
+  },
+  // Mesma altura e espaçamento do botão do Google (Button: minHeight 52, raio 12).
+  appleButton: {
+    height: 52,
+    marginBottom: spacing.lg,
+  },
+  busy: {
+    opacity: 0.5,
   },
   forgotPassword: {
     alignSelf: 'flex-end',

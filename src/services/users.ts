@@ -4,7 +4,7 @@ export interface UserProfile {
   id: string;
   name: string;
   email: string;
-  provider: 'local' | 'google';
+  provider: 'local' | 'google' | 'apple';
   createdAt: string;
   stats: {
     totalTrips: number;

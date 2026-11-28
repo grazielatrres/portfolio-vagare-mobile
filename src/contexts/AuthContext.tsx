@@ -2,6 +2,8 @@ import { createContext, ReactNode, useContext, useEffect, useRef, useState } fro
 import * as SecureStore from 'expo-secure-store';
 
 import {
+  appleLogin as appleLoginRequest,
+  AppleLoginPayload,
   AuthResponse,
   AuthUser,
   googleLogin as googleLoginRequest,
@@ -33,6 +35,7 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
   loginWithGoogle: (idToken: string) => Promise<void>;
+  loginWithApple: (payload: AppleLoginPayload) => Promise<void>;
   logout: () => Promise<void>;
   updateUser: (patch: Partial<AuthUser>) => Promise<void>;
   deleteAccount: () => Promise<void>;
@@ -164,6 +167,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  async function loginWithApple(payload: AppleLoginPayload) {
+    setIsLoading(true);
+    try {
+      const response = await appleLoginRequest(payload);
+      await persistSession(response);
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
   // Limpa todo o estado local em sequência, sem deixar a falha de um passo
   // impedir os seguintes. queryClient.clear() é a única garantia final: roda
   // no finally mesmo se algo acima lançar um erro inesperado.
@@ -249,6 +262,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     login,
     register,
     loginWithGoogle,
+    loginWithApple,
     logout,
     updateUser,
     deleteAccount,

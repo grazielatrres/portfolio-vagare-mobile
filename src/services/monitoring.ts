@@ -1,5 +1,7 @@
 import * as Sentry from '@sentry/react-native';
 
+import { ApiError } from './api';
+
 // Monitoramento de erros e performance (Sentry), previsto na RFC 5.7.
 // Sem EXPO_PUBLIC_SENTRY_DSN (dev local, testes) fica desligado e nada é enviado.
 
@@ -32,10 +34,22 @@ export function isMonitoringEnabled(): boolean {
   return enabled;
 }
 
+const UUID_SEGMENT = /\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?=\/|\?|$)/gi;
+
+// Troca os ids por :id: agrupa eventos da mesma rota e não envia identificadores.
+function routeOf(path: string): string {
+  return path.split('?')[0].replace(UUID_SEGMENT, '/:id');
+}
+
 export function captureError(context: string, error: unknown): void {
   if (!enabled) return;
   const err = error instanceof Error ? error : new Error(String(error));
-  Sentry.captureException(err, { tags: { context } });
+  const tags: Record<string, string> = { context };
+  if (error instanceof ApiError) {
+    tags['http.status'] = String(error.status);
+    if (error.path) tags['http.route'] = routeOf(error.path);
+  }
+  Sentry.captureException(err, { tags });
 }
 
 export function setMonitoringUser(userId: string | null): void {

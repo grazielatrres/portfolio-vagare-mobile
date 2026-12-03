@@ -6,10 +6,13 @@ const REQUEST_TIMEOUT_MS = 15_000;
 
 export class ApiError extends Error {
   status: number;
+  // Rota que falhou, para o monitoramento (a mensagem genérica não diz qual foi).
+  path?: string;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, path?: string) {
     super(message);
     this.status = status;
+    this.path = path;
     this.name = 'ApiError';
   }
 }
@@ -101,7 +104,7 @@ async function performRequest<T>(path: string, options: ApiRequestOptions): Prom
 
   if (!response.ok) {
     const message = (data as { error?: string } | null)?.error ?? 'Erro inesperado. Tente novamente.';
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, message, path);
   }
 
   return data as T;

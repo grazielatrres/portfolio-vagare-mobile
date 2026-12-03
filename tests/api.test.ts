@@ -109,6 +109,21 @@ describe('apiRequest - renovação automática do token', () => {
     expect(refresher).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it('erro sem corpo JSON (ex.: 304) leva a rota para o monitoramento', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      status: 304,
+      headers: { get: () => null },
+      json: async () => null,
+    });
+
+    await expect(apiRequest('/trips/abc/budget', { token: 'tok' })).rejects.toMatchObject({
+      status: 304,
+      path: '/trips/abc/budget',
+      message: 'Erro inesperado. Tente novamente.',
+    });
+  });
 });
 
 describe('apiRequest - viagens criadas offline', () => {

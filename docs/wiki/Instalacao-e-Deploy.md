@@ -57,7 +57,7 @@ yarn lint && yarn typecheck && yarn test:coverage
 flowchart LR
     pr[Pull Request] --> checks[Script no Pull Request<br/>lint · typecheck · testes · SonarCloud]
     develop[develop] -->|Run workflow<br/>ambiente development| dev[EAS build<br/>Play teste interno + TestFlight]
-    main[push na main] --> prod[Release<br/>verificações + EAS build<br/>Play teste interno + TestFlight]
+    main[push na main] --> prod[Release<br/>verificações + EAS build<br/>Play produção + App Store Connect]
 ```
 
 | Workflow | Disparo | O que faz |

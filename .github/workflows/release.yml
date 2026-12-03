@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       ambiente:
-        description: Ambiente (development = develop → Play interno + TestFlight · production = main → Play interno + TestFlight)
+        description: Ambiente (development = develop → Play interno + TestFlight · production = main → Play produção + App Store Connect)
         type: choice
         options: [development, production]
         default: development
@@ -84,7 +84,7 @@ jobs:
           expo-token: ${{ secrets.EXPO_TOKEN }}
 
   prod-android:
-    name: Produção · Android (Play interno)
+    name: Produção · Android (Play produção)
     needs: checks
     if: (inputs.ambiente || 'production') == 'production' && (inputs.plataforma || 'all') != 'ios'
     runs-on: ubuntu-latest
@@ -101,7 +101,7 @@ jobs:
           expo-token: ${{ secrets.EXPO_TOKEN }}
 
   prod-ios:
-    name: Produção · iOS (TestFlight)
+    name: Produção · iOS (App Store Connect)
     needs: checks
     if: (inputs.ambiente || 'production') == 'production' && (inputs.plataforma || 'all') != 'android'
     runs-on: ubuntu-latest

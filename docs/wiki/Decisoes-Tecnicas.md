@@ -42,9 +42,10 @@ Decisões do backend estão na [Wiki da API](https://github.com/grazielatrres/po
 
 ## ADR-M07 — Distribuição pelo EAS em duas trilhas
 
-- **Decisão:** perfil `development-store` a partir da `develop` e `production` a partir da `main`, ambos enviados para o Play teste interno + TestFlight pelo workflow **Release**.
-- **Situação temporária:** o `production` envia para o teste interno porque o Google Play ainda não liberou o acesso à produção para a conta. Quando liberar, o track do perfil `production` em `eas.json` passa a apontar para a produção.
-- **Consequências:** os perfis usam variáveis de ambiente separadas no EAS (homologação × produção), mas, enquanto isso, no Android compartilham a mesma trilha de teste interno — os testadores recebem o build enviado por último, seja da `develop` ou da `main`.
+- **Decisão:** pelo workflow **Release**, o perfil `development-store`, a partir da `develop`, vai para o Play teste interno + TestFlight, e o `production`, a partir da `main`, vai para a produção do Google Play + App Store Connect.
+- **iOS:** o EAS Submit só envia o build ao App Store Connect. A publicação na App Store é feita lá, escolhendo o build e enviando para a revisão da Apple.
+- **Histórico:** até dezembro de 2026 o `production` também ia para o teste interno, porque o Google Play ainda não tinha liberado o acesso à produção para a conta.
+- **Consequências:** os perfis usam variáveis de ambiente separadas no EAS (homologação × produção) e, no Android, trilhas separadas: os testadores recebem os builds da `develop` pelo teste interno, e os usuários recebem os da `main` pela produção.
 
 ## ADR-M08 — Firebase Analytics adiado
 

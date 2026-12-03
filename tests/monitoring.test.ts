@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/react-native';
 
+import { ApiError } from '@/services/api';
 import { logError } from '@/services/logger';
 import {
   captureError,
@@ -79,6 +80,24 @@ describe('monitoring', () => {
 
     expect(sentry.captureException).toHaveBeenCalledWith(expect.any(Error), {
       tags: { context: 'tripsCache' },
+    });
+  });
+
+  it('envia status e rota de um ApiError, com os ids trocados por :id', () => {
+    initMonitoring(DSN);
+    const tripId = '92b77cdc-c354-4fd4-9cfb-7315db8772ad';
+
+    captureError(
+      'offlinePrefetch',
+      new ApiError(304, 'Erro inesperado. Tente novamente.', `/trips/${tripId}/budget`),
+    );
+
+    expect(sentry.captureException).toHaveBeenCalledWith(expect.any(ApiError), {
+      tags: {
+        context: 'offlinePrefetch',
+        'http.status': '304',
+        'http.route': '/trips/:id/budget',
+      },
     });
   });
 
